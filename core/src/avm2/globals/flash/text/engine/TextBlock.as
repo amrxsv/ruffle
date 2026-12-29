@@ -34,6 +34,7 @@ package flash.text.engine {
             }
 
             this.lineRotation = lineRotation;
+            this.bidiLevel = bidiLevel;
 
             if (baselineZero) {
                 this.baselineZero = baselineZero;

@@ -110,6 +110,7 @@ pub trait FontLike<'gc> {
             self.has_kerning_info() && (self.font_type().is_device() || params.kerning);
 
         let mut x = Twips::ZERO;
+        let mut cff_advance = 0.0_f64;
         while let Some((pos, c)) = char_indices.next() {
             if let Some(resolution) = self.resolve_glyph(c) {
                 let glyph = resolution.glyph;
@@ -132,6 +133,13 @@ pub trait FontLike<'gc> {
                     } else {
                         unspaced_advance
                     }
+                } else if self.font_type() == FontType::EmbeddedCFF {
+                    // Round the accumulated pen position. A fractional space
+                    // advance must not lose a fraction of a twip on every word.
+                    cff_advance += f64::from(advance.get()) * f64::from(params.height.get())
+                        / f64::from(resolution.font.scale())
+                        + f64::from(params.letter_spacing.get());
+                    Twips::new(cff_advance.round() as i32) - x
                 } else {
                     Twips::new((advance.get() as f32 * scale) as i32) + params.letter_spacing
                 };

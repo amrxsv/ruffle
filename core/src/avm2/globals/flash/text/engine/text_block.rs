@@ -155,9 +155,7 @@ pub fn set_bidi_level<'gc>(
         return Err(make_error_2004(activation, Error2004Type::ArgumentError));
     }
 
-    avm2_stub_setter!(activation, "flash.text.engine.TextBlock", "bidiLevel");
-
-    this.set_bidi_level(value);
+    this.set_bidi_level(value, activation.gc());
 
     Ok(Value::Undefined)
 }
@@ -296,17 +294,17 @@ pub fn get_text_line_creation_result<'gc>(
 }
 
 pub fn get_first_invalid_line<'gc>(
-    activation: &mut Activation<'_, 'gc>,
-    _this: Value<'gc>,
+    _activation: &mut Activation<'_, 'gc>,
+    this: Value<'gc>,
     _args: FunctionArgs<'_, 'gc>,
 ) -> Result<Value<'gc>, Error<'gc>> {
-    avm2_stub_getter!(
-        activation,
-        "flash.text.engine.TextBlock",
-        "firstInvalidLine"
-    );
-
-    Ok(Value::Null)
+    let block = this.as_object().unwrap().as_text_block_object().unwrap();
+    Ok(block
+        .lines()
+        .find(|line| matches!(line.validity(), crate::fte::TextLineValidity::Invalid))
+        .and_then(|line| line.object2())
+        .map(Value::from)
+        .unwrap_or(Value::Null))
 }
 
 pub fn get_first_line<'gc>(
@@ -521,9 +519,7 @@ pub fn do_create_text_line<'gc>(
 
     apply_format(activation, fallback, format, line_index);
 
-    // FIXME: This needs to use `intrinsic_bounds` to measure the width
-    // of the provided text, and set the width of the EditText to that.
-    // Some games depend on this (e.g. Realm Grinder).
+    text_line.shape_text(subtext, block.bidi_level(), width, activation.context);
 
     text_line.set_text_block(Some(block), activation.gc());
     text_line.set_specified_width(width);

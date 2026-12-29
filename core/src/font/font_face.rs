@@ -46,14 +46,14 @@ impl ttf_parser::OutlineBuilder for GlyphToDrawing<'_> {
     }
 }
 
-pub struct FontFileData(Arc<dyn AsRef<[u8]>>);
+pub struct FontFileData(Arc<dyn AsRef<[u8]> + Send + Sync>);
 
 impl FontFileData {
-    pub fn new(data: impl AsRef<[u8]> + 'static) -> Self {
+    pub fn new(data: impl AsRef<[u8]> + Send + Sync + 'static) -> Self {
         Self(Arc::new(data))
     }
 
-    pub fn new_shared(data: Arc<dyn AsRef<[u8]>>) -> Self {
+    pub fn new_shared(data: Arc<dyn AsRef<[u8]> + Send + Sync>) -> Self {
         Self(data)
     }
 }
@@ -84,10 +84,10 @@ impl std::fmt::Debug for FontFileData {
 /// Font files may contain multiple individual font faces, but those font faces
 /// may reuse the same Glyph from the same file. For this reason, glyphs are
 /// reused where possible.
-#[derive(Debug)]
 pub struct FontFace {
     data: FontFileData,
     glyphs: Vec<OnceCell<Option<Glyph>>>,
+    shaping_font: OnceCell<Option<harfrust::Font>>,
     font_index: u32,
 
     ascender: i32,
@@ -95,6 +95,15 @@ pub struct FontFace {
     leading: i16,
     scale: f32,
     might_have_kerning: bool,
+}
+
+impl std::fmt::Debug for FontFace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FontFace")
+            .field("font_index", &self.font_index)
+            .field("metrics", &self.metrics())
+            .finish_non_exhaustive()
+    }
 }
 
 impl FontFace {
@@ -122,6 +131,7 @@ impl FontFace {
             data,
             font_index,
             glyphs,
+            shaping_font: OnceCell::new(),
             ascender,
             descender,
             leading,
@@ -147,36 +157,55 @@ impl FontFace {
         }
     }
 
+    pub(super) fn shaping_font(&self) -> Option<&harfrust::Font> {
+        self.shaping_font
+            .get_or_init(|| {
+                harfrust::Font::new(
+                    harfrust::font::Blob::from(self.data.0.clone()),
+                    self.font_index,
+                )
+            })
+            .as_ref()
+    }
+
     pub fn get_glyph(&self, character: char) -> Option<&Glyph> {
         let face = ttf_parser::Face::parse(&self.data, self.font_index)
             .expect("Font was already checked to be valid");
-        if let Some(glyph_id) = face.glyph_index(character) {
-            return self.glyphs[glyph_id.0 as usize]
-                .get_or_init(|| {
-                    let mut drawing = Drawing::new();
-                    // TTF uses NonZero
-                    drawing.new_fill(
-                        Some(FillStyle::Color(Color::WHITE)),
-                        Some(FillRule::NonZero),
+        let glyph_id = face.glyph_index(character)?;
+        self.glyph_by_id(glyph_id, character)
+    }
+
+    pub(super) fn glyph_by_id(
+        &self,
+        glyph_id: ttf_parser::GlyphId,
+        character: char,
+    ) -> Option<&Glyph> {
+        self.glyphs
+            .get(glyph_id.0 as usize)?
+            .get_or_init(|| {
+                let face = ttf_parser::Face::parse(&self.data, self.font_index).ok()?;
+                let mut drawing = Drawing::new();
+                // TTF uses NonZero
+                drawing.new_fill(
+                    Some(FillStyle::Color(Color::WHITE)),
+                    Some(FillRule::NonZero),
+                );
+                if face
+                    .outline_glyph(glyph_id, &mut GlyphToDrawing(&mut drawing))
+                    .is_some()
+                {
+                    let advance = face.glyph_hor_advance(glyph_id).map_or_else(
+                        || drawing.self_bounds(true).width(),
+                        |a| Twips::new(a as i32),
                     );
-                    if face
-                        .outline_glyph(glyph_id, &mut GlyphToDrawing(&mut drawing))
-                        .is_some()
-                    {
-                        let advance = face.glyph_hor_advance(glyph_id).map_or_else(
-                            || drawing.self_bounds(true).width(),
-                            |a| Twips::new(a as i32),
-                        );
-                        Some(Glyph::from_drawing(character, advance, drawing))
-                    } else {
-                        let advance = Twips::new(face.glyph_hor_advance(glyph_id)? as i32);
-                        // If we have advance, then this is either an image, SVG or simply missing (ie whitespace)
-                        Some(Glyph::whitespace(character, advance))
-                    }
-                })
-                .as_ref();
-        }
-        None
+                    Some(Glyph::from_drawing(character, advance, drawing))
+                } else {
+                    let advance = Twips::new(face.glyph_hor_advance(glyph_id)? as i32);
+                    // If we have advance, then this is either an image, SVG or simply missing (ie whitespace)
+                    Some(Glyph::whitespace(character, advance))
+                }
+            })
+            .as_ref()
     }
 
     pub fn has_kerning_info(&self) -> bool {
