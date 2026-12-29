@@ -5,6 +5,7 @@ mod font_like;
 mod font_renderer;
 mod font_set;
 mod glyph;
+pub(crate) mod shaping;
 mod text_render_settings;
 
 pub use atlas::{FontAtlas, FontAtlasGlyph, FontAtlases};

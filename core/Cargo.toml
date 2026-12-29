@@ -66,6 +66,8 @@ symphonia = { version = "0.5.5", default-features = false, optional = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tracy-client = { version = "0.18.4", optional = true, default-features = false }
+harfrust = "0.15"
+unicode-bidi = "0.3.18"
 ttf-parser = "0.25"
 unicode-segmentation = "1.13.3"
 url = { workspace = true }

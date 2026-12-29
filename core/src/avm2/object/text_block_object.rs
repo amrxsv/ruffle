@@ -119,8 +119,12 @@ impl<'gc> TextBlockObject<'gc> {
         self.0.bidi_level.get()
     }
 
-    pub fn set_bidi_level(self, value: i32) {
-        self.0.bidi_level.set(value);
+    pub fn set_bidi_level(self, value: i32, mc: &Mutation<'gc>) {
+        if self.0.bidi_level.replace(value) != value {
+            for line in self.lines() {
+                line.set_validity(TextLineValidity::Invalid, mc);
+            }
+        }
     }
 
     pub fn line_rotation(self) -> TextRotationValue {

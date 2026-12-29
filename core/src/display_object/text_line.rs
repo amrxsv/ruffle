@@ -11,7 +11,9 @@ use crate::display_object::{
     InteractiveObject, TDisplayObject,
 };
 use crate::events::{ClipEvent, ClipEventResult};
+use crate::font::shaping::ShapedLine;
 use crate::fte::TextLineValidity;
+use crate::string::WStr;
 use crate::tag_utils::SwfMovie;
 use crate::vminterface::Instantiator;
 use core::fmt;
@@ -41,6 +43,7 @@ pub struct TextLineData<'gc> {
     base: InteractiveObjectBase<'gc>,
     avm2_object: Lock<Option<Avm2StageObject<'gc>>>,
     fallback: EditText<'gc>,
+    shaped: Lock<Option<Gc<'gc, ShapedLine<'gc>>>>,
     movie: SwfMovie<'gc>,
 
     validity: Lock<TextLineValidity<'gc>>,
@@ -72,6 +75,7 @@ impl<'gc> TextLine<'gc> {
                 base: Default::default(),
                 avm2_object: Lock::new(None),
                 fallback,
+                shaped: Default::default(),
                 movie,
                 validity: Lock::new(TextLineValidity::Valid),
                 text_block: Lock::new(None),
@@ -149,7 +153,32 @@ impl<'gc> TextLine<'gc> {
     }
 
     pub fn measure_text(self, context: &mut UpdateContext<'gc>) -> (Twips, Twips) {
+        if let Some(line) = self.0.shaped.get() {
+            return (
+                line.width,
+                self.0.fallback.self_bounds(BoundsMode::Engine).height(),
+            );
+        }
         self.0.fallback.measure_text(context)
+    }
+
+    pub fn shape_text(self, text: &WStr, level: i32, width: f64, context: &mut UpdateContext<'gc>) {
+        // Measure the complete line first. Unjoined glyph advances can make
+        // the EditText fallback wrap a line that actually fits after shaping.
+        let layout = self.0.fallback.layout();
+        let shaped = layout
+            .boxes_iter()
+            .next()
+            .and_then(|b| b.as_renderable_text(text))
+            .and_then(|(_, _, fonts, params)| ShapedLine::new(text, level, fonts, params))
+            .filter(|line| line.width.to_pixels() <= width);
+        drop(layout);
+        if shaped.is_some() {
+            let (ascent, descent) = self.metrics();
+            self.0.fallback.set_height(context, ascent + descent);
+        }
+        let mc = context.gc();
+        unlock!(Gc::write(mc, self.0), TextLineData, shaped).set(shaped.map(|s| Gc::new(mc, s)));
     }
 
     pub fn has_tabs(self) -> bool {
@@ -290,11 +319,22 @@ impl<'gc> TDisplayObject<'gc> for TextLine<'gc> {
     fn replace_with(self, _context: &mut UpdateContext<'gc>, _id: CharacterId) {}
 
     fn render_self(self, context: &mut RenderContext<'_, 'gc>) {
-        self.0.fallback.render_self(context);
+        if let Some(line) = self.0.shaped.get() {
+            line.render(context);
+        } else {
+            self.0.fallback.render_self(context);
+        }
     }
 
     fn self_bounds(self, mode: BoundsMode) -> Rectangle<Twips> {
-        self.0.fallback.self_bounds(mode)
+        let mut bounds = self.0.fallback.self_bounds(mode);
+        // The creation width is an upper bound, exposed separately as specifiedWidth.
+        let width = self.0.shaped.get().map_or_else(
+            || self.0.fallback.layout().text_size().width(),
+            |line| line.width,
+        );
+        bounds.set_width(width);
+        bounds
     }
 
     fn hit_test_shape(
