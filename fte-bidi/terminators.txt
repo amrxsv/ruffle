@@ -1,0 +1,27 @@
+Intermediate
+game_font line 91 91 12 800 no block
+game_font raw  70.2 70.2 11 800
+game_font raw %u2029 91 91 12 800
+game_font raw %0D 91 91 12 800
+_sans line 91 91 12 800 no block
+_sans raw  70.2 70.2 11 800
+_sans raw %u2029 91 91 12 800
+_sans raw %0D 91 91 12 800
+Arial line 91 91 12 800 no block
+Arial raw  70.2 70.2 11 800
+Arial raw %u2029 91 91 12 800
+Arial raw %0D 91 91 12 800
+
+Final
+game_font line 70.2 70.2 12 800 no block
+game_font raw  70.2 70.2 11 800
+game_font raw %u2029 70.2 70.2 12 800
+game_font raw %0D 70.2 70.2 12 800
+_sans line 70.2 70.2 12 800 no block
+_sans raw  70.2 70.2 11 800
+_sans raw %u2029 70.2 70.2 12 800
+_sans raw %0D 70.2 70.2 12 800
+Arial line 70.2 70.2 12 800 no block
+Arial raw  70.2 70.2 11 800
+Arial raw %u2029 70.2 70.2 12 800
+Arial raw %0D 70.2 70.2 12 800
